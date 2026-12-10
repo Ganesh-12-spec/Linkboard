@@ -8,17 +8,29 @@ import (
 	"github.com/Ganesh-12-spec/Linkboard/internal/service"
 )
 
-type AuthHandler struct {
-	userService service.UserService
+// TokenGenerator defines the JWT generation capability.
+type TokenGenerator interface {
+	GenerateToken(userID int64) (string, error)
 }
 
-func NewAuthHandler(userService service.UserService) AuthHandler {
+// AuthHandler handles user registration and login.
+type AuthHandler struct {
+	userService    service.UserService
+	tokenGenerator TokenGenerator
+}
+
+// NewAuthHandler creates a new AuthHandler.
+func NewAuthHandler(
+	userService service.UserService,
+	tokenGenerator TokenGenerator,
+) AuthHandler {
 	return AuthHandler{
-		userService: userService,
+		userService:    userService,
+		tokenGenerator: tokenGenerator,
 	}
 }
 
-// Registration request and response
+// Registration request and response.
 
 type RegisterRequest struct {
 	Name     string `json:"name"`
@@ -33,7 +45,7 @@ type RegisterResponse struct {
 	CreatedAt string `json:"created_at"`
 }
 
-// Login request and response
+// Login request and response.
 
 type LoginRequest struct {
 	Email    string `json:"email"`
@@ -45,10 +57,10 @@ type LoginResponse struct {
 	Name      string `json:"name"`
 	Email     string `json:"email"`
 	CreatedAt string `json:"created_at"`
+	Token     string `json:"token"`
 }
 
 // Register creates a new user.
-
 func (h AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	var req RegisterRequest
 
@@ -87,8 +99,7 @@ func (h AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(response)
 }
 
-// Login authenticates an existing user.
-
+// Login authenticates an existing user and returns a JWT.
 func (h AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	var req LoginRequest
 
@@ -103,6 +114,7 @@ func (h AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Step 1: Verify user credentials.
 	user, err := h.userService.Login(
 		r.Context(),
 		req.Email,
@@ -119,13 +131,27 @@ func (h AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Step 2: Generate JWT for the authenticated user.
+	token, err := h.tokenGenerator.GenerateToken(user.ID)
+	if err != nil {
+		http.Error(
+			w,
+			"Could not generate authentication token",
+			http.StatusInternalServerError,
+		)
+		return
+	}
+
+	// Step 3: Prepare login response.
 	response := LoginResponse{
 		ID:        user.ID,
 		Name:      user.Name,
 		Email:     user.Email,
 		CreatedAt: user.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
+		Token:     token,
 	}
 
+	// Step 4: Send response.
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 

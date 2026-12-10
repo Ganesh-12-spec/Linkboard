@@ -8,18 +8,38 @@ import (
 	"os"
 	"time"
 
+	"github.com/Ganesh-12-spec/Linkboard/internal/auth"
 	"github.com/Ganesh-12-spec/Linkboard/internal/database"
 	"github.com/Ganesh-12-spec/Linkboard/internal/handler"
+	"github.com/Ganesh-12-spec/Linkboard/internal/middleware"
 	"github.com/Ganesh-12-spec/Linkboard/internal/repository"
 	"github.com/Ganesh-12-spec/Linkboard/internal/service"
 )
 
 func main() {
+	// Step 1: Read database configuration.
 	connString := os.Getenv("DATABASE_URL")
 	if connString == "" {
 		log.Fatal("DATABASE_URL environment variable is required")
 	}
 
+	// Step 2: Read JWT configuration.
+	jwtSecret := os.Getenv("JWT_SECRET")
+	if jwtSecret == "" {
+		log.Fatal("JWT_SECRET environment variable is required")
+	}
+
+	jwtTTLValue := os.Getenv("JWT_TTL")
+	if jwtTTLValue == "" {
+		log.Fatal("JWT_TTL environment variable is required")
+	}
+
+	jwtTTL, err := time.ParseDuration(jwtTTLValue)
+	if err != nil {
+		log.Fatalf("invalid JWT_TTL: %v", err)
+	}
+
+	// Step 3: Initialize database connection.
 	ctx, cancel := context.WithTimeout(
 		context.Background(),
 		5*time.Second,
@@ -34,28 +54,64 @@ func main() {
 
 	log.Println("Connected to PostgreSQL")
 
-	// Bookmark handler
-	bookmarkHandler := handler.NewBookmarkHandler(pool)
+	// Step 4: Initialize JWT manager.
+	jwtManager, err := auth.NewJWTManager(jwtSecret, jwtTTL)
+	if err != nil {
+		log.Fatalf("JWT manager initialization failed: %v", err)
+	}
 
-	// User registration
+	// Step 5: Initialize repositories and services.
 	userRepo := repository.NewUserRepository(pool)
 	userService := service.NewUserService(userRepo)
-	authHandler := handler.NewAuthHandler(userService)
 
-	// Routes
+	// Step 6: Initialize handlers.
+	bookmarkHandler := handler.NewBookmarkHandler(pool)
+
+	authHandler := handler.NewAuthHandler(
+		userService,
+		jwtManager,
+	)
+
+	// Step 7: Initialize authentication middleware.
+	authMiddleware := middleware.RequireAuth(jwtManager)
+
+	// Step 8: Register routes.
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("GET /bookmarks", bookmarkHandler.ListBookmarks)
-	mux.HandleFunc("GET /bookmarks/{id}", bookmarkHandler.GetBookmark)
-	mux.HandleFunc("POST /bookmarks", bookmarkHandler.CreateBookmark)
-	mux.HandleFunc("PUT /bookmarks/{id}", bookmarkHandler.UpdateBookmark)
-	mux.HandleFunc("DELETE /bookmarks/{id}", bookmarkHandler.DeleteBookmark)
+	// Public routes: no JWT required.
 	mux.HandleFunc("POST /auth.go/register", authHandler.Register)
 	mux.HandleFunc("POST /auth.go/login", authHandler.Login)
 
-	// Serve frontend
+	// Protected routes: valid JWT required.
+	mux.Handle(
+		"GET /bookmarks",
+		authMiddleware(http.HandlerFunc(bookmarkHandler.ListBookmarks)),
+	)
+
+	mux.Handle(
+		"GET /bookmarks/{id}",
+		authMiddleware(http.HandlerFunc(bookmarkHandler.GetBookmark)),
+	)
+
+	mux.Handle(
+		"POST /bookmarks",
+		authMiddleware(http.HandlerFunc(bookmarkHandler.CreateBookmark)),
+	)
+
+	mux.Handle(
+		"PUT /bookmarks/{id}",
+		authMiddleware(http.HandlerFunc(bookmarkHandler.UpdateBookmark)),
+	)
+
+	mux.Handle(
+		"DELETE /bookmarks/{id}",
+		authMiddleware(http.HandlerFunc(bookmarkHandler.DeleteBookmark)),
+	)
+
+	// Serve frontend.
 	mux.Handle("/", http.FileServer(http.Dir("frontend")))
 
+	// Step 9: Start HTTP server.
 	server := &http.Server{
 		Addr:              ":8080",
 		Handler:           mux,
