@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Ganesh-12-spec/Linkboard/internal/middleware"
 	"github.com/Ganesh-12-spec/Linkboard/internal/repository"
 	"github.com/Ganesh-12-spec/Linkboard/internal/service"
 	"github.com/jackc/pgx/v5"
@@ -37,20 +38,29 @@ func NewBookmarkHandler(db *pgxpool.Pool) *BookmarkHandler {
 	}
 }
 
-// C19: List bookmarks with pagination
+// requestUserID retrieves the authenticated user ID from request context.
+func requestUserID(r *http.Request) (int64, bool) {
+	userID, ok := middleware.UserIDFromContext(r.Context())
+	return userID, ok && userID > 0
+}
+
+// List bookmarks belonging to the authenticated user.
 func (h *BookmarkHandler) ListBookmarks(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
-	// Read query parameters
+	userID, ok := requestUserID(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
 	limitStr := r.URL.Query().Get("limit")
 	offsetStr := r.URL.Query().Get("offset")
 
-	// Default pagination values
 	limit := int64(10)
 	offset := int64(0)
 
-	// Validate limit
 	if limitStr != "" {
 		parsedLimit, err := strconv.ParseInt(limitStr, 10, 64)
 
@@ -66,7 +76,6 @@ func (h *BookmarkHandler) ListBookmarks(
 		limit = parsedLimit
 	}
 
-	// Validate offset
 	if offsetStr != "" {
 		parsedOffset, err := strconv.ParseInt(offsetStr, 10, 64)
 
@@ -82,9 +91,9 @@ func (h *BookmarkHandler) ListBookmarks(
 		offset = parsedOffset
 	}
 
-	// Call Service layer
 	bookmarks, err := h.service.ListBookmarks(
 		r.Context(),
+		userID,
 		limit,
 		offset,
 	)
@@ -97,7 +106,6 @@ func (h *BookmarkHandler) ListBookmarks(
 		return
 	}
 
-	// Convert service objects into response objects
 	response := make([]BookmarkResponse, 0, len(bookmarks))
 
 	for _, bookmark := range bookmarks {
@@ -108,18 +116,23 @@ func (h *BookmarkHandler) ListBookmarks(
 		})
 	}
 
-	// Send JSON response
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 
 	_ = json.NewEncoder(w).Encode(response)
 }
 
-// C17: Create bookmark
+// Create a bookmark for the authenticated user.
 func (h *BookmarkHandler) CreateBookmark(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
+	userID, ok := requestUserID(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 
 	var req CreateBookmarkRequest
@@ -141,7 +154,11 @@ func (h *BookmarkHandler) CreateBookmark(
 	}
 
 	if len(req.Title) > 255 {
-		http.Error(w, "title must be 255 characters or fewer", http.StatusBadRequest)
+		http.Error(
+			w,
+			"title must be 255 characters or fewer",
+			http.StatusBadRequest,
+		)
 		return
 	}
 
@@ -155,6 +172,7 @@ func (h *BookmarkHandler) CreateBookmark(
 
 	bookmark, err := h.service.CreateBookmark(
 		r.Context(),
+		userID,
 		req.Title,
 		req.URL,
 	)
@@ -177,25 +195,39 @@ func (h *BookmarkHandler) CreateBookmark(
 	})
 }
 
-// C18: Get one bookmark by ID
+// Get a bookmark only if it belongs to the authenticated user.
 func (h *BookmarkHandler) GetBookmark(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
+	userID, ok := requestUserID(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
+	if err != nil || id <= 0 {
 		http.Error(w, "Invalid bookmark ID", http.StatusBadRequest)
 		return
 	}
 
-	bookmark, err := h.service.GetBookmark(r.Context(), id)
+	bookmark, err := h.service.GetBookmark(
+		r.Context(),
+		userID,
+		id,
+	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			http.Error(w, "Bookmark not found", http.StatusNotFound)
 			return
 		}
 
-		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Internal server error",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 
@@ -208,15 +240,24 @@ func (h *BookmarkHandler) GetBookmark(
 		URL:   bookmark.URL,
 	})
 }
+
+// Update a bookmark only if it belongs to the authenticated user.
 func (h *BookmarkHandler) UpdateBookmark(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
+	userID, ok := requestUserID(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
+	if err != nil || id <= 0 {
 		http.Error(w, "Invalid bookmark ID", http.StatusBadRequest)
 		return
 	}
+
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 
 	var req CreateBookmarkRequest
@@ -228,7 +269,7 @@ func (h *BookmarkHandler) UpdateBookmark(
 		http.Error(w, "invalid JSON", http.StatusBadRequest)
 		return
 	}
-	// 3. Validate input
+
 	req.Title = strings.TrimSpace(req.Title)
 	req.URL = strings.TrimSpace(req.URL)
 
@@ -238,7 +279,11 @@ func (h *BookmarkHandler) UpdateBookmark(
 	}
 
 	if len(req.Title) > 255 {
-		http.Error(w, "title must be 255 characters or fewer", http.StatusBadRequest)
+		http.Error(
+			w,
+			"title must be 255 characters or fewer",
+			http.StatusBadRequest,
+		)
 		return
 	}
 
@@ -250,25 +295,27 @@ func (h *BookmarkHandler) UpdateBookmark(
 		return
 	}
 
-	// 4. Call service layer
 	bookmark, err := h.service.UpdateBookmark(
 		r.Context(),
+		userID,
 		id,
 		req.Title,
 		req.URL,
 	)
-
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			http.Error(w, "Bookmark not found", http.StatusNotFound)
 			return
 		}
 
-		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Internal server error",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 
-	// 5. Send updated bookmark
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 
@@ -278,25 +325,40 @@ func (h *BookmarkHandler) UpdateBookmark(
 		URL:   bookmark.URL,
 	})
 }
+
+// Delete a bookmark only if it belongs to the authenticated user.
 func (h *BookmarkHandler) DeleteBookmark(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
+	userID, ok := requestUserID(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
 		http.Error(w, "Invalid bookmark ID", http.StatusBadRequest)
 		return
 	}
 
-	err = h.service.DeleteBookmark(r.Context(), id)
-
+	err = h.service.DeleteBookmark(
+		r.Context(),
+		userID,
+		id,
+	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			http.Error(w, "Bookmark not found", http.StatusNotFound)
 			return
 		}
 
-		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Internal server error",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 

@@ -22,13 +22,14 @@ func NewBookmarkService(
 	return BookmarkService{repo: repo}
 }
 
-// C17: Create bookmark
+// Create bookmark for a specific user.
 func (s BookmarkService) CreateBookmark(
 	ctx context.Context,
+	userID int64,
 	title string,
 	url string,
 ) (Bookmark, error) {
-	bookmark, err := s.repo.CreateBookmark(ctx, title, url)
+	bookmark, err := s.repo.CreateBookmark(ctx, userID, title, url)
 	if err != nil {
 		return Bookmark{}, err
 	}
@@ -40,12 +41,13 @@ func (s BookmarkService) CreateBookmark(
 	}, nil
 }
 
-// C19: List bookmarks with pagination
+// List bookmarks belonging to a specific user.
 func (s BookmarkService) ListBookmarks(
 	ctx context.Context,
+	userID int64,
 	limit, offset int64,
 ) ([]Bookmark, error) {
-	bookmarks, err := s.repo.ListBookmarks(ctx, limit, offset)
+	bookmarks, err := s.repo.ListBookmarks(ctx, userID, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -63,12 +65,13 @@ func (s BookmarkService) ListBookmarks(
 	return result, nil
 }
 
-// C18: Get bookmark by ID
+// Get a bookmark belonging to a specific user.
 func (s BookmarkService) GetBookmark(
 	ctx context.Context,
+	userID int64,
 	id int64,
 ) (Bookmark, error) {
-	bookmark, err := s.repo.GetBookmark(ctx, id)
+	bookmark, err := s.repo.GetBookmark(ctx, id, userID)
 	if err != nil {
 		return Bookmark{}, err
 	}
@@ -79,31 +82,38 @@ func (s BookmarkService) GetBookmark(
 		URL:   bookmark.URL,
 	}, nil
 }
-func(s BookmarkService) UpdateBookmark(
-	ctx context.Context,
-	id int64,
-	title, url string,
 
-)(Bookmark, error){
-	bookmark, err := s.repo.UpdateBookmark(ctx,id, title, url)
+// Update a bookmark belonging to a specific user.
+func (s BookmarkService) UpdateBookmark(
+	ctx context.Context,
+	userID int64,
+	id int64,
+	title string,
+	url string,
+) (Bookmark, error) {
+	bookmark, err := s.repo.UpdateBookmark(
+		ctx,
+		id,
+		userID,
+		title,
+		url,
+	)
 	if err != nil {
 		return Bookmark{}, err
-
 	}
-	return Bookmark{
 
+	return Bookmark{
+		ID:    bookmark.ID,
 		Title: bookmark.Title,
-		 URL: bookmark.URL,
+		URL:   bookmark.URL,
 	}, nil
 }
-func (s BookmarkService) DeleteBookmark(
-    ctx context.Context,
-    id int64,
-) error {
-    err := s.repo.DeleteBookmark(ctx, id)
-    if err != nil {
-        return err
-    }
 
-    return nil
+// Delete a bookmark belonging to a specific user.
+func (s BookmarkService) DeleteBookmark(
+	ctx context.Context,
+	userID int64,
+	id int64,
+) error {
+	return s.repo.DeleteBookmark(ctx, id, userID)
 }
