@@ -14,12 +14,14 @@ type Bookmark struct {
 
 type BookmarkService struct {
 	repo repository.BookmarkRepository
+	tagRepo repository.TagRepository
 }
 
 func NewBookmarkService(
 	repo repository.BookmarkRepository,
+	tagRepo repository.TagRepository,
 ) BookmarkService {
-	return BookmarkService{repo: repo}
+	return BookmarkService{repo: repo, tagRepo: tagRepo}
 }
 
 // Create bookmark for a specific user.

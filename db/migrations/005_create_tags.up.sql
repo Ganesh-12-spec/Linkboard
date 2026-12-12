@@ -1,0 +1,7 @@
+CREATE TABLE tags (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name VARCHAR(50) NOT NULL
+);
+
+CREATE UNIQUE INDEX idx_tags_name_lower
+On tags (LOWER(name));

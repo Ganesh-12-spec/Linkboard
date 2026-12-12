@@ -31,10 +31,16 @@ type BookmarkHandler struct {
 }
 
 func NewBookmarkHandler(db *pgxpool.Pool) *BookmarkHandler {
-	repo := repository.NewBookmarkRepository(db)
+	bookmarkRepo := repository.NewBookmarkRepository(db)
+	tagRepo := repository.NewTagRepository(db)
+
+	bookmarkService := service.NewBookmarkService(
+		bookmarkRepo,
+		tagRepo,
+	)
 
 	return &BookmarkHandler{
-		service: service.NewBookmarkService(repo),
+		service: bookmarkService,
 	}
 }
 
@@ -65,11 +71,7 @@ func (h *BookmarkHandler) ListBookmarks(
 		parsedLimit, err := strconv.ParseInt(limitStr, 10, 64)
 
 		if err != nil || parsedLimit < 1 || parsedLimit > 100 {
-			http.Error(
-				w,
-				"limit must be between 1 and 100",
-				http.StatusBadRequest,
-			)
+			http.Error(w, "limit must be between 1 and 100", http.StatusBadRequest)
 			return
 		}
 
@@ -80,11 +82,7 @@ func (h *BookmarkHandler) ListBookmarks(
 		parsedOffset, err := strconv.ParseInt(offsetStr, 10, 64)
 
 		if err != nil || parsedOffset < 0 {
-			http.Error(
-				w,
-				"offset must be zero or greater",
-				http.StatusBadRequest,
-			)
+			http.Error(w, "offset must be zero or greater", http.StatusBadRequest)
 			return
 		}
 
@@ -98,11 +96,7 @@ func (h *BookmarkHandler) ListBookmarks(
 		offset,
 	)
 	if err != nil {
-		http.Error(
-			w,
-			"failed to get bookmarks",
-			http.StatusInternalServerError,
-		)
+		http.Error(w, "failed to get bookmarks", http.StatusInternalServerError)
 		return
 	}
 
@@ -154,11 +148,7 @@ func (h *BookmarkHandler) CreateBookmark(
 	}
 
 	if len(req.Title) > 255 {
-		http.Error(
-			w,
-			"title must be 255 characters or fewer",
-			http.StatusBadRequest,
-		)
+		http.Error(w, "title must be 255 characters or fewer", http.StatusBadRequest)
 		return
 	}
 
@@ -177,11 +167,7 @@ func (h *BookmarkHandler) CreateBookmark(
 		req.URL,
 	)
 	if err != nil {
-		http.Error(
-			w,
-			"failed to create bookmark",
-			http.StatusInternalServerError,
-		)
+		http.Error(w, "failed to create bookmark", http.StatusInternalServerError)
 		return
 	}
 
@@ -212,22 +198,14 @@ func (h *BookmarkHandler) GetBookmark(
 		return
 	}
 
-	bookmark, err := h.service.GetBookmark(
-		r.Context(),
-		userID,
-		id,
-	)
+	bookmark, err := h.service.GetBookmark(r.Context(), userID, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			http.Error(w, "Bookmark not found", http.StatusNotFound)
 			return
 		}
 
-		http.Error(
-			w,
-			"Internal server error",
-			http.StatusInternalServerError,
-		)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
 
@@ -279,11 +257,7 @@ func (h *BookmarkHandler) UpdateBookmark(
 	}
 
 	if len(req.Title) > 255 {
-		http.Error(
-			w,
-			"title must be 255 characters or fewer",
-			http.StatusBadRequest,
-		)
+		http.Error(w, "title must be 255 characters or fewer", http.StatusBadRequest)
 		return
 	}
 
@@ -308,11 +282,7 @@ func (h *BookmarkHandler) UpdateBookmark(
 			return
 		}
 
-		http.Error(
-			w,
-			"Internal server error",
-			http.StatusInternalServerError,
-		)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
 
@@ -343,22 +313,14 @@ func (h *BookmarkHandler) DeleteBookmark(
 		return
 	}
 
-	err = h.service.DeleteBookmark(
-		r.Context(),
-		userID,
-		id,
-	)
+	err = h.service.DeleteBookmark(r.Context(), userID, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			http.Error(w, "Bookmark not found", http.StatusNotFound)
 			return
 		}
 
-		http.Error(
-			w,
-			"Internal server error",
-			http.StatusInternalServerError,
-		)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
 
