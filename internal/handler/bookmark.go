@@ -26,6 +26,10 @@ type CreateBookmarkRequest struct {
 	URL   string `json:"url"`
 }
 
+type AddTagRequest struct {
+	Name string `json:"name"`
+}
+
 type BookmarkHandler struct {
 	service service.BookmarkService
 }
@@ -50,7 +54,8 @@ func requestUserID(r *http.Request) (int64, bool) {
 	return userID, ok && userID > 0
 }
 
-// List bookmarks belonging to the authenticated user.
+// List bookmarks belonging to the authenticated user,
+// optionally filtered by tag.
 func (h *BookmarkHandler) ListBookmarks(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -63,6 +68,12 @@ func (h *BookmarkHandler) ListBookmarks(
 
 	limitStr := r.URL.Query().Get("limit")
 	offsetStr := r.URL.Query().Get("offset")
+	tag := strings.TrimSpace(r.URL.Query().Get("tag"))
+
+	if len(tag) > 50 {
+		http.Error(w, "tag must be 50 characters or fewer", http.StatusBadRequest)
+		return
+	}
 
 	limit := int64(10)
 	offset := int64(0)
@@ -92,6 +103,7 @@ func (h *BookmarkHandler) ListBookmarks(
 	bookmarks, err := h.service.ListBookmarks(
 		r.Context(),
 		userID,
+		tag,
 		limit,
 		offset,
 	)
@@ -314,6 +326,62 @@ func (h *BookmarkHandler) DeleteBookmark(
 	}
 
 	err = h.service.DeleteBookmark(r.Context(), userID, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.Error(w, "Bookmark not found", http.StatusNotFound)
+			return
+		}
+
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// Add a tag to a bookmark owned by the authenticated user.
+func (h *BookmarkHandler) AddTagToBookmark(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	userID, ok := requestUserID(r)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		http.Error(w, "Invalid bookmark ID", http.StatusBadRequest)
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+
+	var req AddTagRequest
+
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+
+	if err := decoder.Decode(&req); err != nil {
+		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		return
+	}
+
+	req.Name = strings.TrimSpace(req.Name)
+
+	if req.Name == "" || len(req.Name) > 50 {
+		http.Error(w, "tag name must contain 1 to 50 characters", http.StatusBadRequest)
+		return
+	}
+
+	err = h.service.AddTagToBookmark(
+		r.Context(),
+		userID,
+		id,
+		req.Name,
+	)
+
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			http.Error(w, "Bookmark not found", http.StatusNotFound)

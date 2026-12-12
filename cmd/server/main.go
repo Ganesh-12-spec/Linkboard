@@ -111,6 +111,8 @@ func main() {
 	// Serve frontend.
 	mux.Handle("/", http.FileServer(http.Dir("frontend")))
 
+	mux.Handle("POST /bookmarks/{id}/tags", authMiddleware(http.HandlerFunc(bookmarkHandler.AddTagToBookmark)))
+
 	// Step 9: Start HTTP server.
 	server := &http.Server{
 		Addr:              ":8080",
