@@ -30,6 +30,17 @@ type AddTagRequest struct {
 	Name string `json:"name"`
 }
 
+type PaginationResponse struct {
+	Limit   int64 `json:"limit"`
+	Offset  int64 `json:"offset"`
+	HasMore bool  `json:"has_more"`
+}
+
+type ListBookmarksResponse struct {
+	Data       []BookmarkResponse `json:"data"`
+	Pagination PaginationResponse `json:"pagination"`
+}
+
 type BookmarkHandler struct {
 	service service.BookmarkService
 }
@@ -55,7 +66,7 @@ func requestUserID(r *http.Request) (int64, bool) {
 }
 
 // List bookmarks belonging to the authenticated user,
-// optionally filtered by tag.
+// optionally filtered by tag, with pagination.
 func (h *BookmarkHandler) ListBookmarks(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -100,7 +111,7 @@ func (h *BookmarkHandler) ListBookmarks(
 		offset = parsedOffset
 	}
 
-	bookmarks, err := h.service.ListBookmarks(
+	bookmarks, hasMore, err := h.service.ListBookmarks(
 		r.Context(),
 		userID,
 		tag,
@@ -112,14 +123,23 @@ func (h *BookmarkHandler) ListBookmarks(
 		return
 	}
 
-	response := make([]BookmarkResponse, 0, len(bookmarks))
+	data := make([]BookmarkResponse, 0, len(bookmarks))
 
 	for _, bookmark := range bookmarks {
-		response = append(response, BookmarkResponse{
+		data = append(data, BookmarkResponse{
 			ID:    bookmark.ID,
 			Title: bookmark.Title,
 			URL:   bookmark.URL,
 		})
+	}
+
+	response := ListBookmarksResponse{
+		Data: data,
+		Pagination: PaginationResponse{
+			Limit:   limit,
+			Offset:  offset,
+			HasMore: hasMore,
+		},
 	}
 
 	w.Header().Set("Content-Type", "application/json")
