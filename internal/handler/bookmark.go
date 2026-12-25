@@ -66,7 +66,7 @@ func requestUserID(r *http.Request) (int64, bool) {
 }
 
 // List bookmarks belonging to the authenticated user,
-// optionally filtered by tag, with pagination.
+// optionally filtered by tag and search, with pagination.
 func (h *BookmarkHandler) ListBookmarks(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -80,9 +80,15 @@ func (h *BookmarkHandler) ListBookmarks(
 	limitStr := r.URL.Query().Get("limit")
 	offsetStr := r.URL.Query().Get("offset")
 	tag := strings.TrimSpace(r.URL.Query().Get("tag"))
+	search := strings.TrimSpace(r.URL.Query().Get("search"))
 
 	if len(tag) > 50 {
 		http.Error(w, "tag must be 50 characters or fewer", http.StatusBadRequest)
+		return
+	}
+
+	if len(search) > 200 {
+		http.Error(w, "search query must be 200 characters or fewer", http.StatusBadRequest)
 		return
 	}
 
@@ -115,6 +121,7 @@ func (h *BookmarkHandler) ListBookmarks(
 		r.Context(),
 		userID,
 		tag,
+		search,
 		limit,
 		offset,
 	)

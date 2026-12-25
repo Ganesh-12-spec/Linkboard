@@ -51,11 +51,12 @@ func (r BookmarkRepository) CreateBookmark(
 }
 
 // List bookmarks belonging to a user,
-// optionally filtered by tag, with pagination.
+// optionally filtered by tag and search, with pagination.
 func (r BookmarkRepository) ListBookmarks(
 	ctx context.Context,
 	userID int64,
 	tag string,
+	search string,
 	limit, offset int64,
 ) ([]Bookmark, bool, error) {
 	rows, err := r.db.Query(
@@ -74,10 +75,15 @@ func (r BookmarkRepository) ListBookmarks(
 		             AND LOWER(t.name) = LOWER($2)
 		       )
 		   )
+		   AND (
+		       $3 = ''
+		       OR b.search_vector @@ websearch_to_tsquery('english', $3)
+		   )
 		 ORDER BY b.created_at DESC, b.id DESC
-		 LIMIT $3 OFFSET $4`,
+		 LIMIT $4 OFFSET $5`,
 		userID,
 		tag,
+		search,
 		limit+1,
 		offset,
 	)

@@ -49,23 +49,30 @@ func (s BookmarkService) CreateBookmark(
 }
 
 // List bookmarks belonging to a specific user,
-// optionally filtered by tag, with pagination.
+// optionally filtered by tag and search, with pagination.
 func (s BookmarkService) ListBookmarks(
 	ctx context.Context,
 	userID int64,
 	tag string,
+	search string,
 	limit, offset int64,
 ) ([]Bookmark, bool, error) {
 	tag = strings.TrimSpace(tag)
+	search = strings.TrimSpace(search)
 
 	if len(tag) > 50 {
 		return nil, false, errors.New("tag name must be 50 characters or fewer")
+	}
+
+	if len(search) > 200 {
+		return nil, false, errors.New("search query must be 200 characters or fewer")
 	}
 
 	bookmarks, hasMore, err := s.repo.ListBookmarks(
 		ctx,
 		userID,
 		tag,
+		search,
 		limit,
 		offset,
 	)
