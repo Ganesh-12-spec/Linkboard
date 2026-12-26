@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"time"
@@ -17,29 +17,40 @@ import (
 )
 
 func main() {
-	// Step 1: Read database configuration.
+	// Step 1: Configure structured logger.
+	logger := slog.New(
+		slog.NewJSONHandler(os.Stdout, nil),
+	)
+
+	slog.SetDefault(logger)
+
+	// Step 2: Read database configuration.
 	connString := os.Getenv("DATABASE_URL")
 	if connString == "" {
-		log.Fatal("DATABASE_URL environment variable is required")
+		slog.Error("DATABASE_URL environment variable is required")
+		os.Exit(1)
 	}
 
-	// Step 2: Read JWT configuration.
+	// Step 3: Read JWT configuration.
 	jwtSecret := os.Getenv("JWT_SECRET")
 	if jwtSecret == "" {
-		log.Fatal("JWT_SECRET environment variable is required")
+		slog.Error("JWT_SECRET environment variable is required")
+		os.Exit(1)
 	}
 
 	jwtTTLValue := os.Getenv("JWT_TTL")
 	if jwtTTLValue == "" {
-		log.Fatal("JWT_TTL environment variable is required")
+		slog.Error("JWT_TTL environment variable is required")
+		os.Exit(1)
 	}
 
 	jwtTTL, err := time.ParseDuration(jwtTTLValue)
 	if err != nil {
-		log.Fatalf("invalid JWT_TTL: %v", err)
+		slog.Error("invalid JWT_TTL", "error", err)
+		os.Exit(1)
 	}
 
-	// Step 3: Initialize database connection.
+	// Step 4: Initialize database connection.
 	ctx, cancel := context.WithTimeout(
 		context.Background(),
 		5*time.Second,
@@ -48,23 +59,25 @@ func main() {
 
 	pool, err := database.NewPool(ctx, connString)
 	if err != nil {
-		log.Fatalf("database startup failed: %v", err)
+		slog.Error("database startup failed", "error", err)
+		os.Exit(1)
 	}
 	defer pool.Close()
 
-	log.Println("Connected to PostgreSQL")
+	slog.Info("connected to PostgreSQL")
 
-	// Step 4: Initialize JWT manager.
+	// Step 5: Initialize JWT manager.
 	jwtManager, err := auth.NewJWTManager(jwtSecret, jwtTTL)
 	if err != nil {
-		log.Fatalf("JWT manager initialization failed: %v", err)
+		slog.Error("JWT manager initialization failed", "error", err)
+		os.Exit(1)
 	}
 
-	// Step 5: Initialize repositories and services.
+	// Step 6: Initialize repositories and services.
 	userRepo := repository.NewUserRepository(pool)
 	userService := service.NewUserService(userRepo)
 
-	// Step 6: Initialize handlers.
+	// Step 7: Initialize handlers.
 	bookmarkHandler := handler.NewBookmarkHandler(pool)
 
 	authHandler := handler.NewAuthHandler(
@@ -72,10 +85,10 @@ func main() {
 		jwtManager,
 	)
 
-	// Step 7: Initialize authentication middleware.
+	// Step 8: Initialize authentication middleware.
 	authMiddleware := middleware.RequireAuth(jwtManager)
 
-	// Step 8: Register routes.
+	// Step 9: Register routes.
 	mux := http.NewServeMux()
 
 	// Public routes: no JWT required.
@@ -108,22 +121,29 @@ func main() {
 		authMiddleware(http.HandlerFunc(bookmarkHandler.DeleteBookmark)),
 	)
 
+	mux.Handle(
+		"POST /bookmarks/{id}/tags",
+		authMiddleware(http.HandlerFunc(bookmarkHandler.AddTagToBookmark)),
+	)
+
 	// Serve frontend.
 	mux.Handle("/", http.FileServer(http.Dir("frontend")))
 
-	mux.Handle("POST /bookmarks/{id}/tags", authMiddleware(http.HandlerFunc(bookmarkHandler.AddTagToBookmark)))
-
-	// Step 9: Start HTTP server.
+	// Step 10: Configure HTTP server.
 	server := &http.Server{
 		Addr:              ":8080",
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	log.Println("Linkboard server starting on :8080")
+	slog.Info(
+		"Linkboard server starting",
+		"address", server.Addr,
+	)
 
 	err = server.ListenAndServe()
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Fatalf("server error: %v", err)
+		slog.Error("server error", "error", err)
+		os.Exit(1)
 	}
 }
