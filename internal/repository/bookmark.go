@@ -79,7 +79,16 @@ func (r BookmarkRepository) ListBookmarks(
 		       $3 = ''
 		       OR b.search_vector @@ websearch_to_tsquery('english', $3)
 		   )
-		 ORDER BY b.created_at DESC, b.id DESC
+		 ORDER BY
+		     CASE
+		         WHEN $3 <> '' THEN ts_rank(
+		             b.search_vector,
+		             websearch_to_tsquery('english', $3)
+		         )
+		         ELSE 0
+		     END DESC,
+		     b.created_at DESC,
+		     b.id DESC
 		 LIMIT $4 OFFSET $5`,
 		userID,
 		tag,
