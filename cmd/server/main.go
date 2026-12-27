@@ -129,10 +129,15 @@ func main() {
 	// Serve frontend.
 	mux.Handle("/", http.FileServer(http.Dir("frontend")))
 
-	// Step 10: Configure HTTP server.
+	// Step 10: Configure HTTP server with middleware.
 	server := &http.Server{
-		Addr:              ":8080",
-		Handler:           mux,
+		Addr: ":8080",
+
+		// RequestID runs first, then Logging, then the router.
+		Handler: middleware.RequestID(
+			middleware.Logging(mux),
+		),
+
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
