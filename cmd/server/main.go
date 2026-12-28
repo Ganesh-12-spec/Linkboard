@@ -129,7 +129,7 @@ func main() {
 	// Serve frontend.
 	mux.Handle("/", http.FileServer(http.Dir("frontend")))
 
-	// Step 10: Configure HTTP server with middleware.
+	// Step 10: Configure HTTP server with middleware and timeouts.
 	server := &http.Server{
 		Addr: ":8080",
 
@@ -138,7 +138,15 @@ func main() {
 			middleware.Logging(mux),
 		),
 
+		// Limit how long the server waits for incoming requests.
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+
+		// Limit how long the server allows writing responses.
+		WriteTimeout: 30 * time.Second,
+
+		// Limit how long keep-alive connections remain idle.
+		IdleTimeout: 60 * time.Second,
 	}
 
 	slog.Info(
