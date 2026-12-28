@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/Ganesh-12-spec/Linkboard/internal/auth"
@@ -21,33 +24,35 @@ func main() {
 	logger := slog.New(
 		slog.NewJSONHandler(os.Stdout, nil),
 	)
-
 	slog.SetDefault(logger)
 
+	if err := run(); err != nil {
+		slog.Error("Linkboard exited with error", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
 	// Step 2: Read database configuration.
 	connString := os.Getenv("DATABASE_URL")
 	if connString == "" {
-		slog.Error("DATABASE_URL environment variable is required")
-		os.Exit(1)
+		return fmt.Errorf("DATABASE_URL environment variable is required")
 	}
 
 	// Step 3: Read JWT configuration.
 	jwtSecret := os.Getenv("JWT_SECRET")
 	if jwtSecret == "" {
-		slog.Error("JWT_SECRET environment variable is required")
-		os.Exit(1)
+		return fmt.Errorf("JWT_SECRET environment variable is required")
 	}
 
 	jwtTTLValue := os.Getenv("JWT_TTL")
 	if jwtTTLValue == "" {
-		slog.Error("JWT_TTL environment variable is required")
-		os.Exit(1)
+		return fmt.Errorf("JWT_TTL environment variable is required")
 	}
 
 	jwtTTL, err := time.ParseDuration(jwtTTLValue)
 	if err != nil {
-		slog.Error("invalid JWT_TTL", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("invalid JWT_TTL: %w", err)
 	}
 
 	// Step 4: Initialize database connection.
@@ -59,8 +64,7 @@ func main() {
 
 	pool, err := database.NewPool(ctx, connString)
 	if err != nil {
-		slog.Error("database startup failed", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("database startup failed: %w", err)
 	}
 	defer pool.Close()
 
@@ -69,8 +73,7 @@ func main() {
 	// Step 5: Initialize JWT manager.
 	jwtManager, err := auth.NewJWTManager(jwtSecret, jwtTTL)
 	if err != nil {
-		slog.Error("JWT manager initialization failed", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("JWT manager initialization failed: %w", err)
 	}
 
 	// Step 6: Initialize repositories and services.
@@ -138,25 +141,82 @@ func main() {
 			middleware.Logging(mux),
 		),
 
-		// Limit how long the server waits for incoming requests.
+		// HTTP server timeouts.
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
-
-		// Limit how long the server allows writing responses.
-		WriteTimeout: 30 * time.Second,
-
-		// Limit how long keep-alive connections remain idle.
-		IdleTimeout: 60 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
-	slog.Info(
-		"Linkboard server starting",
-		"address", server.Addr,
+	// Step 11: Listen for operating system shutdown signals.
+	signalCtx, stop := signal.NotifyContext(
+		context.Background(),
+		os.Interrupt,
+		syscall.SIGTERM,
 	)
+	defer stop()
 
-	err = server.ListenAndServe()
-	if err != nil && !errors.Is(err, http.ErrServerClosed) {
-		slog.Error("server error", "error", err)
-		os.Exit(1)
+	// Step 12: Start HTTP server in a separate goroutine.
+	serverErrors := make(chan error, 1)
+
+	go func() {
+		slog.Info(
+			"Linkboard server starting",
+			"address", server.Addr,
+		)
+
+		serverErrors <- server.ListenAndServe()
+	}()
+
+	// Step 13: Wait for either a server error or shutdown signal.
+	select {
+	case err := <-serverErrors:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("server error: %w", err)
+		}
+		return nil
+
+	case <-signalCtx.Done():
+		slog.Info("shutdown signal received")
 	}
+
+	// Step 14: Allow ongoing requests up to 10 seconds to finish.
+	shutdownCtx, cancelShutdown := context.WithTimeout(
+		context.Background(),
+		10*time.Second,
+	)
+	defer cancelShutdown()
+
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		slog.Error(
+			"graceful shutdown failed; forcing server close",
+			"error", err,
+		)
+
+		// Force-close connections if graceful shutdown times out.
+		closeErr := server.Close()
+
+		// Wait for the ListenAndServe goroutine to return.
+		<-serverErrors
+
+		if closeErr != nil {
+			return fmt.Errorf(
+				"graceful shutdown failed: %w; force close failed: %v",
+				err,
+				closeErr,
+			)
+		}
+
+		return fmt.Errorf("graceful shutdown timed out: %w", err)
+	}
+
+	// Wait for ListenAndServe to finish.
+	err = <-serverErrors
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("server stopped unexpectedly: %w", err)
+	}
+
+	slog.Info("Linkboard server stopped gracefully")
+
+	return nil
 }
