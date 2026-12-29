@@ -8,6 +8,19 @@ import (
 	"github.com/Ganesh-12-spec/Linkboard/internal/repository"
 )
 
+type bookmarkRepository interface {
+	CreateBookmark(ctx context.Context, userID int64, title, url string) (repository.Bookmark, error)
+	ListBookmarks(ctx context.Context, userID int64, tag, search string, limit, offset int64) ([]repository.Bookmark, bool, error)
+	GetBookmark(ctx context.Context, id, userID int64) (repository.Bookmark, error)
+	UpdateBookmark(ctx context.Context, id, userID int64, title, url string) (repository.Bookmark, error)
+	DeleteBookmark(ctx context.Context, id, userID int64) error
+}
+
+type tagRepository interface {
+	CreateTag(ctx context.Context, name string) (repository.Tag, error)
+	AssignTag(ctx context.Context, bookmarkID, tagID int64) error
+}
+
 type Bookmark struct {
 	ID    int64
 	Title string
@@ -15,13 +28,13 @@ type Bookmark struct {
 }
 
 type BookmarkService struct {
-	repo    repository.BookmarkRepository
-	tagRepo repository.TagRepository
+	repo    bookmarkRepository
+	tagRepo tagRepository
 }
 
 func NewBookmarkService(
-	repo repository.BookmarkRepository,
-	tagRepo repository.TagRepository,
+	repo bookmarkRepository,
+	tagRepo tagRepository,
 ) BookmarkService {
 	return BookmarkService{
 		repo:    repo,
@@ -29,7 +42,6 @@ func NewBookmarkService(
 	}
 }
 
-// Create bookmark for a specific user.
 func (s BookmarkService) CreateBookmark(
 	ctx context.Context,
 	userID int64,
@@ -48,8 +60,6 @@ func (s BookmarkService) CreateBookmark(
 	}, nil
 }
 
-// List bookmarks belonging to a specific user,
-// optionally filtered by tag and search, with pagination.
 func (s BookmarkService) ListBookmarks(
 	ctx context.Context,
 	userID int64,
@@ -93,7 +103,6 @@ func (s BookmarkService) ListBookmarks(
 	return result, hasMore, nil
 }
 
-// Get a bookmark belonging to a specific user.
 func (s BookmarkService) GetBookmark(
 	ctx context.Context,
 	userID int64,
@@ -111,7 +120,6 @@ func (s BookmarkService) GetBookmark(
 	}, nil
 }
 
-// Update a bookmark belonging to a specific user.
 func (s BookmarkService) UpdateBookmark(
 	ctx context.Context,
 	userID int64,
@@ -137,7 +145,6 @@ func (s BookmarkService) UpdateBookmark(
 	}, nil
 }
 
-// Delete a bookmark belonging to a specific user.
 func (s BookmarkService) DeleteBookmark(
 	ctx context.Context,
 	userID int64,
@@ -146,7 +153,6 @@ func (s BookmarkService) DeleteBookmark(
 	return s.repo.DeleteBookmark(ctx, id, userID)
 }
 
-// Add a tag to a bookmark owned by the authenticated user.
 func (s BookmarkService) AddTagToBookmark(
 	ctx context.Context,
 	userID int64,
@@ -159,18 +165,15 @@ func (s BookmarkService) AddTagToBookmark(
 		return errors.New("tag name must contain 1 to 50 characters")
 	}
 
-	// Verify bookmark ownership.
 	_, err := s.repo.GetBookmark(ctx, bookmarkID, userID)
 	if err != nil {
 		return err
 	}
 
-	// Create the tag or reuse an existing tag.
 	tag, err := s.tagRepo.CreateTag(ctx, tagName)
 	if err != nil {
 		return err
 	}
 
-	// Associate the tag with the bookmark.
 	return s.tagRepo.AssignTag(ctx, bookmarkID, tag.ID)
 }

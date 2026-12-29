@@ -9,11 +9,16 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-type UserService struct {
-	repo repository.UserRepository
+type userRepository interface {
+	CreateUser(ctx context.Context, name, email, passwordHash string) (repository.User, error)
+	GetUserByEmail(ctx context.Context, email string) (repository.User, error)
 }
 
-func NewUserService(repo repository.UserRepository) UserService {
+type UserService struct {
+	repo userRepository
+}
+
+func NewUserService(repo userRepository) UserService {
 	return UserService{repo: repo}
 }
 
@@ -21,7 +26,6 @@ func (s UserService) CreateUser(
 	ctx context.Context,
 	name, email, password string,
 ) (repository.User, error) {
-	// Hash the user's password
 	hashedPassword, err := bcrypt.GenerateFromPassword(
 		[]byte(password),
 		bcrypt.DefaultCost,
@@ -30,7 +34,6 @@ func (s UserService) CreateUser(
 		return repository.User{}, err
 	}
 
-	// Save the user with the hashed password
 	user, err := s.repo.CreateUser(
 		ctx,
 		name,
@@ -50,8 +53,6 @@ func (s UserService) Login(
 	ctx context.Context,
 	email, password string,
 ) (repository.User, error) {
-
-	// Find the user using email
 	user, err := s.repo.GetUserByEmail(ctx, email)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -61,12 +62,10 @@ func (s UserService) Login(
 		return repository.User{}, err
 	}
 
-	// Verify the entered password against the stored hash
 	err = bcrypt.CompareHashAndPassword(
 		[]byte(user.PasswordHash),
 		[]byte(password),
 	)
-
 	if err != nil {
 		if errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
 			return repository.User{}, ErrInvalidCredentials
