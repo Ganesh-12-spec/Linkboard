@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -41,21 +42,65 @@ type ListBookmarksResponse struct {
 	Pagination PaginationResponse `json:"pagination"`
 }
 
-type BookmarkHandler struct {
-	service service.BookmarkService
+// bookmarkServiceInterface defines what the handler needs from the service.
+type bookmarkServiceInterface interface {
+	ListBookmarks(
+		ctx context.Context,
+		userID int64,
+		tag, search string,
+		limit, offset int64,
+	) ([]service.Bookmark, bool, error)
+
+	CreateBookmark(
+		ctx context.Context,
+		userID int64,
+		title, url string,
+	) (service.Bookmark, error)
+
+	GetBookmark(
+		ctx context.Context,
+		userID, id int64,
+	) (service.Bookmark, error)
+
+	UpdateBookmark(
+		ctx context.Context,
+		userID, id int64,
+		title, url string,
+	) (service.Bookmark, error)
+
+	DeleteBookmark(
+		ctx context.Context,
+		userID, id int64,
+	) error
+
+	AddTagToBookmark(
+		ctx context.Context,
+		userID, bookmarkID int64,
+		tagName string,
+	) error
 }
 
+type BookmarkHandler struct {
+	service bookmarkServiceInterface
+}
+
+// NewBookmarkHandler creates the production service using PostgreSQL.
 func NewBookmarkHandler(db *pgxpool.Pool) *BookmarkHandler {
 	bookmarkRepo := repository.NewBookmarkRepository(db)
 	tagRepo := repository.NewTagRepository(db)
 
-	bookmarkService := service.NewBookmarkService(
+	bookmarkSvc := service.NewBookmarkService(
 		bookmarkRepo,
 		tagRepo,
 	)
 
+	return NewBookmarkHandlerWithService(bookmarkSvc)
+}
+
+// NewBookmarkHandlerWithService allows tests to inject a mock service.
+func NewBookmarkHandlerWithService(s bookmarkServiceInterface) *BookmarkHandler {
 	return &BookmarkHandler{
-		service: bookmarkService,
+		service: s,
 	}
 }
 

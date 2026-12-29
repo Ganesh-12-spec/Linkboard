@@ -1,27 +1,38 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 
+	"github.com/Ganesh-12-spec/Linkboard/internal/repository"
 	"github.com/Ganesh-12-spec/Linkboard/internal/service"
 )
 
-// TokenGenerator defines the JWT generation capability.
+type userService interface {
+	CreateUser(
+		ctx context.Context,
+		name, email, password string,
+	) (repository.User, error)
+
+	Login(
+		ctx context.Context,
+		email, password string,
+	) (repository.User, error)
+}
+
 type TokenGenerator interface {
 	GenerateToken(userID int64) (string, error)
 }
 
-// AuthHandler handles user registration and login.
 type AuthHandler struct {
-	userService    service.UserService
+	userService    userService
 	tokenGenerator TokenGenerator
 }
 
-// NewAuthHandler creates a new AuthHandler.
 func NewAuthHandler(
-	userService service.UserService,
+	userService userService,
 	tokenGenerator TokenGenerator,
 ) AuthHandler {
 	return AuthHandler{
@@ -29,8 +40,6 @@ func NewAuthHandler(
 		tokenGenerator: tokenGenerator,
 	}
 }
-
-// Registration request and response.
 
 type RegisterRequest struct {
 	Name     string `json:"name"`
@@ -45,8 +54,6 @@ type RegisterResponse struct {
 	CreatedAt string `json:"created_at"`
 }
 
-// Login request and response.
-
 type LoginRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
@@ -60,7 +67,6 @@ type LoginResponse struct {
 	Token     string `json:"token"`
 }
 
-// Register creates a new user.
 func (h AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	var req RegisterRequest
 
@@ -96,10 +102,9 @@ func (h AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 
-	json.NewEncoder(w).Encode(response)
+	_ = json.NewEncoder(w).Encode(response)
 }
 
-// Login authenticates an existing user and returns a JWT.
 func (h AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	var req LoginRequest
 
@@ -114,7 +119,6 @@ func (h AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Step 1: Verify user credentials.
 	user, err := h.userService.Login(
 		r.Context(),
 		req.Email,
@@ -131,7 +135,6 @@ func (h AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Step 2: Generate JWT for the authenticated user.
 	token, err := h.tokenGenerator.GenerateToken(user.ID)
 	if err != nil {
 		http.Error(
@@ -142,7 +145,6 @@ func (h AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Step 3: Prepare login response.
 	response := LoginResponse{
 		ID:        user.ID,
 		Name:      user.Name,
@@ -151,9 +153,8 @@ func (h AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		Token:     token,
 	}
 
-	// Step 4: Send response.
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 
-	json.NewEncoder(w).Encode(response)
+	_ = json.NewEncoder(w).Encode(response)
 }
