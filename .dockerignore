@@ -1,0 +1,16 @@
+
+.git
+.github
+.env
+.vscode
+.idea
+
+bin/
+build/
+vendor/
+
+*.exe
+*.out
+
+README.md
+docs/
