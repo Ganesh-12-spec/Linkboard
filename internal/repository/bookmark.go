@@ -1,13 +1,9 @@
 package repository
 
-import (
-	"context"
-
-	"github.com/jackc/pgx/v5/pgxpool"
-)
+import "context"
 
 type BookmarkRepository struct {
-	db *pgxpool.Pool
+	db dbTX
 }
 
 type Bookmark struct {
@@ -16,7 +12,7 @@ type Bookmark struct {
 	URL   string
 }
 
-func NewBookmarkRepository(db *pgxpool.Pool) BookmarkRepository {
+func NewBookmarkRepository(db dbTX) BookmarkRepository {
 	return BookmarkRepository{db: db}
 }
 

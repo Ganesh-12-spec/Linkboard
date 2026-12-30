@@ -1,13 +1,9 @@
 package repository
 
-import (
-	"context"
-
-	"github.com/jackc/pgx/v5/pgxpool"
-)
+import "context"
 
 type TagRepository struct {
-	db *pgxpool.Pool
+	db dbTX
 }
 
 type Tag struct {
@@ -15,9 +11,10 @@ type Tag struct {
 	Name string
 }
 
-func NewTagRepository(db *pgxpool.Pool) TagRepository {
+func NewTagRepository(db dbTX) TagRepository {
 	return TagRepository{db: db}
 }
+
 func (r TagRepository) CreateTag(
 	ctx context.Context,
 	name string,
@@ -40,6 +37,7 @@ func (r TagRepository) CreateTag(
 
 	return tag, nil
 }
+
 func (r TagRepository) AssignTag(
 	ctx context.Context,
 	bookmarkID int64,
