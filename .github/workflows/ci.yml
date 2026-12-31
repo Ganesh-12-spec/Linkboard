@@ -1,0 +1,61 @@
+
+name: Linkboard CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Test and Build
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: linkboard
+          POSTGRES_PASSWORD: linkboard_test
+          POSTGRES_DB: linkboard_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U linkboard -d linkboard_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgres://linkboard:linkboard_test@localhost:5432/linkboard_test?sslmode=disable
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: true
+
+      - name: Install migration tool
+        run: |
+          go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.19.1
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Apply database migrations
+        run: migrate -path db/migrations -database "$DATABASE_URL" up
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Run tests
+        run: go test -v ./...
+
+      - name: Build application
+        run: go build -v ./cmd/server
+
+      - name: Build Docker image
+        run: docker build -t linkboard:ci .
